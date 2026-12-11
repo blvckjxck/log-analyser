@@ -58,9 +58,12 @@
   .stat .k { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; }
   .stat .v { font-size: 1.25rem; font-weight: 700; margin-top: 4px; word-break: break-word; }
   .stat .v.small { font-size: .95rem; font-weight: 600; }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-  .chip { background: #0a1424; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
-          font-family: Consolas, monospace; font-size: .82rem; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; margin-top: 4px; }
+  .chip { display: inline-flex; align-items: center; flex-shrink: 0; white-space: nowrap;
+          word-break: normal; overflow-wrap: normal; line-height: 1.4;
+          background: #0a1424; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+          font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+          font-size: .82rem; font-weight: 600; }
   .chip.bad { border-color: var(--critical); color: #fca5a5; }
   h2.section { font-size: 1.15rem; margin: 26px 0 12px; }
   .incident { background: var(--panel2); border: 1px solid var(--border); border-left: 5px solid var(--accent);
@@ -251,9 +254,12 @@ function renderReport(report) {
   $("reportSummary").textContent = report.summary || "";
 
   const s = report.stats || {};
-  const codes = Object.entries(s.top_status_codes || {})
-    .map(([code, n]) => `<span class="chip${/^5/.test(code) ? " bad" : ""}">${esc(code)} × ${esc(n)}</span>`)
-    .join(" ") || `<span class="empty">none parsed</span>`;
+  const codeEntries = Object.entries(s.top_status_codes || {});
+  const codes = codeEntries.length
+    ? `<span class="chips">${codeEntries
+        .map(([code, n]) => `<span class="chip${/^5/.test(code) ? " bad" : ""}">${esc(code)} × ${esc(n)}</span>`)
+        .join("")}</span>`
+    : `<span class="empty">none parsed</span>`;
   const tr = s.time_range || {};
   $("statsGrid").innerHTML =
     statCard("Total lines", esc(s.total_lines ?? 0)) +

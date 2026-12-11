@@ -1,0 +1,22 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Ollama runs on the host (not in compose) — reach it via host-gateway.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      LLM_MODEL: qwen4:35b-a3b-q4_K_M
+      OLLAMA_TIMEOUT: "120"
+      MAX_LOG_LINES: "50000"
+      CONTEXT_WINDOW_LINES: "8"
+      LOG_LEVEL: INFO
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

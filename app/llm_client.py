@@ -6,6 +6,8 @@ return matching JSON. The response is still parsed defensively (dict,
 JSON string, or JSON embedded in prose) and validated with Pydantic.
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import re
@@ -15,7 +17,7 @@ import httpx
 from pydantic import ValidationError
 
 from .config import Settings
-from .log_parser import _extract_timestamp  # noqa: PLC2701 - internal reuse
+from .log_parser import extract_timestamp
 from .schemas import IncidentItem, LLMAnalysisReport, SecurityAlert
 
 if TYPE_CHECKING:
@@ -179,7 +181,7 @@ def _evidence_lines(parsed: ParsedLogContext, limit: int = 5) -> list[str]:
 
 def _first_timestamp(lines: list[str]) -> str | None:
     for line in lines:
-        ts, _bucket = _extract_timestamp(line)
+        ts, _bucket = extract_timestamp(line)
         if ts is not None:
             return ts
     return None

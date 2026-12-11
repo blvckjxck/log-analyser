@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Log Analyzer — FastAPI + Ollama</title>
+<style>
+  :root {
+    --bg: #0b1220; --panel: #131e33; --panel2: #1a2942; --border: #2b3c5c;
+    --text: #e6edf7; --muted: #93a4bd; --accent: #38bdf8; --accent2: #818cf8;
+    --healthy: #34d399; --low: #a3e635; --medium: #facc15; --high: #fb923c; --critical: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+         background: radial-gradient(1200px 600px at 20% -10%, #1e3a5f 0%, var(--bg) 55%);
+         color: var(--text); min-height: 100vh; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  header h1 { margin: 0 0 8px; font-size: 2rem; letter-spacing: .2px; }
+  header h1 .grad { background: linear-gradient(90deg, var(--accent), var(--accent2));
+                    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header p { color: var(--muted); margin: 0 0 8px; max-width: 760px; line-height: 1.5; }
+  header a { color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+          padding: 20px; margin-top: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tab-btn, .demo-btn, button.primary {
+    cursor: pointer; border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    border-radius: 999px; padding: 9px 18px; font-size: .95rem; transition: .15s; }
+  .tab-btn.active { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #06121f; font-weight: 700; border-color: transparent; }
+  .demo-btn:hover, .tab-btn:hover { border-color: var(--accent); }
+  .demo-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 4px; }
+  .demo-label { color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; }
+  button.primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #06121f;
+                   font-weight: 700; border: none; padding: 12px 26px; margin-top: 14px; }
+  button.primary:disabled { opacity: .55; cursor: wait; }
+  textarea, input[type="text"], input[type="file"] {
+    width: 100%; background: #0a1424; color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; font-family: Consolas, "Cascadia Mono", monospace; font-size: .9rem; }
+  textarea { min-height: 260px; resize: vertical; line-height: 1.45; }
+  label.field { display: block; margin-top: 14px; color: var(--muted); font-size: .9rem; }
+  label.field input { margin-top: 6px; }
+  .hidden { display: none !important; }
+  .error-box { border: 1px solid var(--critical); background: rgba(248,113,113,.12); color: #fecaca;
+               border-radius: 10px; padding: 14px 16px; margin-top: 20px; white-space: pre-wrap; }
+  .status { color: var(--muted); margin-top: 14px; font-size: .92rem; }
+  .spinner { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 8px;
+             border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
+             animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .badge { display: inline-block; padding: 6px 16px; border-radius: 999px; font-weight: 800;
+           text-transform: uppercase; letter-spacing: .06em; color: #0b1220; }
+  .sev-healthy { background: var(--healthy); } .sev-low { background: var(--low); }
+  .sev-medium { background: var(--medium); } .sev-high { background: var(--high); }
+  .sev-critical { background: var(--critical); color: #fff; }
+  .summary { line-height: 1.6; color: #cbd5e1; margin-top: 14px; white-space: pre-wrap; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px; }
+  .stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat .k { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; }
+  .stat .v { font-size: 1.25rem; font-weight: 700; margin-top: 4px; word-break: break-word; }
+  .stat .v.small { font-size: .95rem; font-weight: 600; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .chip { background: #0a1424; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+          font-family: Consolas, monospace; font-size: .82rem; }
+  .chip.bad { border-color: var(--critical); color: #fca5a5; }
+  h2.section { font-size: 1.15rem; margin: 26px 0 12px; }
+  .incident { background: var(--panel2); border: 1px solid var(--border); border-left: 5px solid var(--accent);
+             border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+  .incident.sev-critical { border-left-color: var(--critical); }
+  .incident.sev-high { border-left-color: var(--high); }
+  .incident.sev-medium { border-left-color: var(--medium); }
+  .incident h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .incident .meta { color: var(--muted); font-size: .85rem; margin-bottom: 10px; }
+  .incident blockquote { margin: 10px 0; padding: 10px 14px; background: #0a1424; border-radius: 8px;
+                         border-left: 3px solid var(--border); font-family: Consolas, monospace;
+                         font-size: .82rem; white-space: pre-wrap; word-break: break-word; color: #cbd5e1; }
+  .incident p { line-height: 1.55; margin: 8px 0; }
+  .incident .label { color: var(--accent); font-weight: 700; }
+  .alert-item { background: rgba(248,113,113,.10); border: 1px solid rgba(248,113,113,.45);
+               border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; line-height: 1.5; }
+  .empty { color: var(--muted); }
+  footer { color: var(--muted); margin-top: 28px; font-size: .88rem; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="grad">AI Log Analyzer</span></h1>
+    <p>Hybrid pipeline: deterministic Python preprocessing (exact metrics + Drain3 template
+       compression) followed by deep LLM analysis via a local <strong>Ollama</strong> model with
+       Structured Outputs. No embeddings, no vector database. API docs:
+       <a href="/docs" target="_blank" rel="noopener">/docs</a></p>
+  </header>
+
+  <div class="card">
+    <div class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="file" type="button">📁 Upload .log / .txt file</button>
+      <button class="tab-btn" data-tab="text" type="button">✍️ Paste raw log text</button>
+    </div>
+
+    <div id="panel-file">
+      <input type="file" id="fileInput" accept=".log,.txt,text/plain">
+      <p class="empty">Supported: nginx access/error logs, <code>docker logs</code> output,
+         systemd journal (<code>journalctl</code>), generic application logs.</p>
+      <button class="primary" id="analyzeFileBtn" type="button">Analyze file</button>
+    </div>
+
+    <div id="panel-text" class="hidden">
+      <textarea id="rawLogs" placeholder="Paste logs here… e.g. output of `docker logs my-container --since 1h` or `journalctl -u nginx`"></textarea>
+      <label class="field">Source hint (optional)
+        <input type="text" id="sourceHint" placeholder="e.g. nginx access log, docker logs worker-1, systemd journal">
+      </label>
+      <button class="primary" id="analyzeTextBtn" type="button">Analyze text</button>
+    </div>
+
+    <div class="demo-label" style="margin-top:22px">One-click demo logs</div>
+    <div class="demo-row">
+      <button class="demo-btn" data-demo="nginx" type="button">🌐 Nginx 503 Spike &amp; Brute-force</button>
+      <button class="demo-btn" data-demo="docker" type="button">🐳 Docker OOM Memory Leak</button>
+      <button class="demo-btn" data-demo="systemd" type="button">⚙️ Systemd Service Crash Loop</button>
+    </div>
+
+    <div class="status hidden" id="status"></div>
+  </div>
+
+  <div class="error-box hidden" id="errorBox"></div>
+
+  <div class="card hidden" id="reportCard">
+    <div id="severityBadge" class="badge sev-healthy">healthy</div>
+    <div class="summary" id="reportSummary"></div>
+
+    <h2 class="section">Deterministic statistics</h2>
+    <div class="stats-grid" id="statsGrid"></div>
+
+    <h2 class="section">Incidents</h2>
+    <div id="incidents"></div>
+
+    <h2 class="section">Security alerts</h2>
+    <div id="securityAlerts"></div>
+  </div>
+
+  <footer>Endpoints: <code>GET /health</code> · <code>POST /analyze/text</code> ·
+    <code>POST /analyze/file</code> · Swagger UI at <a href="/docs" target="_blank" rel="noopener">/docs</a></footer>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------------- tabs ---------------- */
+function showTab(name) {
+  document.querySelectorAll(".tab-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.tab === name));
+  $("panel-file").classList.toggle("hidden", name !== "file");
+  $("panel-text").classList.toggle("hidden", name !== "text");
+}
+document.querySelectorAll(".tab-btn").forEach((b) =>
+  b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+/* ---------------- built-in demo logs ---------------- */
+const pad2 = (n) => String(n).padStart(2, "0");
+
+function demoNginx() {
+  const lines = [];
+  const okIps = ["203.0.113.7", "198.51.100.23", "192.0.2.44", "203.0.113.9"];
+  let sec = 0;
+  for (let i = 0; i < 24; i++) {                       // normal traffic
+    const t = `10/Oct/2026:13:55:${pad2(sec % 60)} +0000`; sec++;
+    lines.push(`${okIps[i % okIps.length]} - - [${t}] "GET /index.html HTTP/1.1" 200 2314 "-" "Mozilla/5.0"`);
+  }
+  for (let i = 0; i < 32; i++) {                       // brute-force login
+    const t = `10/Oct/2026:13:56:${pad2(i % 60)} +0000`;
+    lines.push(`185.220.101.4 - - [${t}] "POST /login HTTP/1.1" 401 512 "-" "python-requests/2.31"`);
+  }
+  lines.push(`203.0.113.7 - - [10/Oct/2026:13:56:41 +0000] "POST /login HTTP/1.1" 200 843 "-" "Mozilla/5.0"`);
+  for (let i = 0; i < 28; i++) {                       // 503 spike (upstream down)
+    const t = `10/Oct/2026:13:57:${pad2(i % 60)} +0000`;
+    const code = i % 7 === 0 ? 502 : 503;
+    lines.push(`203.0.113.10 - - [${t}] "GET /api/checkout HTTP/1.1" ${code} 178 "-" "Mozilla/5.0"`);
+  }
+  for (let i = 0; i < 6; i++) {                        // recovery
+    const t = `10/Oct/2026:13:58:${pad2(i * 7)} +0000`;
+    lines.push(`${okIps[i % okIps.length]} - - [${t}] "GET /index.html HTTP/1.1" 200 2314 "-" "Mozilla/5.0"`);
+  }
+  return lines.join("\n");
+}
+
+function demoDockerOOM() {
+  const lines = [];
+  for (let cycle = 0; cycle < 2; cycle++) {
+    const base = cycle === 0 ? "10:41" : "10:47";
+    lines.push(`2026-10-11T${base}:03Z worker-1 | INFO 2026-10-11 ${base}:03 worker started, heap limit 512MiB`);
+    for (let i = 0; i < 8; i++) {
+      const used = 180 + i * 38 + cycle * 12;
+      lines.push(`2026-10-11T${base}:${pad2(10 + i * 5)}Z worker-1 | INFO  worker processed job_id=${7300 + i * 13} heap_used=${used}MiB cache_entries=${1200 + i * 640}`);
+    }
+    lines.push(`2026-10-11T${base}:51Z worker-1 | WARN  GC pause 1800ms heap_used=498MiB (near limit)`);
+    lines.push(`2026-10-11T${base}:53Z worker-1 | ERROR MemoryError: Unable to allocate 268435456 bytes for cache shard`);
+    lines.push(`2026-10-11T${base}:53Z worker-1 | Traceback (most recent call last):`);
+    lines.push(`2026-10-11T${base}:53Z worker-1 |   File "/app/worker/jobs.py", line 214, in process`);
+    lines.push(`2026-10-11T${base}:53Z worker-1 |     payload = cache.get_or_load(key)`);
+    lines.push(`2026-10-11T${base}:53Z worker-1 | MemoryError: Unable to allocate 268435456 bytes for cache shard`);
+    lines.push(`2026-10-11T${base}:54Z worker-1 | ERROR worker process exited, container OOMKilled (exit code 137)`);
+    lines.push(`2026-10-11T${base}:54Z kernel    | Killed process 4211 (python) total-vm:1048576kB, anon-rss:524288kB`);
+    lines.push(`2026-10-11T${base}:58Z dockerd   | container worker-1 OOMKilled, restarting`);
+  }
+  return lines.join("\n");
+}
+
+function demoSystemd() {
+  const lines = [];
+  for (let i = 1; i <= 6; i++) {
+    const min = 20 + i * 2;
+    lines.push(`Dec 11 09:${pad2(min)}:01 srv1 myapp.service[2210]: Started MyApp service.`);
+    lines.push(`Dec 11 09:${pad2(min)}:03 srv1 myapp.service[2210]: INFO 2026-12-11 09:${pad2(min)}:03 connecting to postgres db=appdb`);
+    lines.push(`Dec 11 09:${pad2(min)}:04 srv1 myapp.service[2210]: ERROR 2026-12-11 09:${pad2(min)}:04 Failed to connect to database: connection refused`);
+    lines.push(`Dec 11 09:${pad2(min)}:04 srv1 myapp.service[2210]: Traceback (most recent call last):`);
+    lines.push(`Dec 11 09:${pad2(min)}:04 srv1 myapp.service[2210]:   File "/srv/myapp/main.py", line 87, in main`);
+    lines.push(`Dec 11 09:${pad2(min)}:04 srv1 myapp.service[2210]: ConnectionRefusedError: [Errno 111] Connection refused`);
+    lines.push(`Dec 11 09:${pad2(min)}:05 srv1 systemd[1]: myapp.service: Main process exited, code=exited, status=1/FAILURE`);
+    lines.push(`Dec 11 09:${pad2(min)}:05 srv1 systemd[1]: myapp.service: Failed with result 'exit-code'.`);
+    lines.push(`Dec 11 09:${pad2(min)}:06 srv1 systemd[1]: myapp.service: Scheduled restart job, restart counter is at ${i}.`);
+  }
+  return lines.join("\n");
+}
+
+const DEMOS = { nginx: demoNginx, docker: demoDockerOOM, systemd: demoSystemd };
+const DEMO_HINTS = { nginx: "nginx access log", docker: "docker logs worker-1", systemd: "systemd journal myapp.service" };
+
+document.querySelectorAll(".demo-btn").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    const kind = btn.dataset.demo;
+    $("rawLogs").value = DEMOS[kind]();
+    $("sourceHint").value = DEMO_HINTS[kind];
+    showTab("text");
+    $("rawLogs").scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+
+/* ---------------- rendering ---------------- */
+function statCard(key, value, small) {
+  return `<div class="stat"><div class="k">${esc(key)}</div><div class="v${small ? " small" : ""}">${value}</div></div>`;
+}
+
+function renderReport(report) {
+  const sev = report.overall_severity || "healthy";
+  const badge = $("severityBadge");
+  badge.textContent = "Overall: " + sev;
+  badge.className = "badge sev-" + sev;
+  $("reportSummary").textContent = report.summary || "";
+
+  const s = report.stats || {};
+  const codes = Object.entries(s.top_status_codes || {})
+    .map(([code, n]) => `<span class="chip${/^5/.test(code) ? " bad" : ""}">${esc(code)} × ${esc(n)}</span>`)
+    .join(" ") || `<span class="empty">none parsed</span>`;
+  const tr = s.time_range || {};
+  $("statsGrid").innerHTML =
+    statCard("Total lines", esc(s.total_lines ?? 0)) +
+    statCard("Errors", esc(s.error_count ?? 0)) +
+    statCard("Warnings", esc(s.warning_count ?? 0)) +
+    statCard("Detected format", esc(s.detected_format || "-"), true) +
+    statCard("Time range", esc(`${tr.start || "?"} → ${tr.end || "?"}`), true) +
+    statCard("Status codes", codes, true) +
+    statCard("Suspicious IPs", esc((s.suspicious_ips || []).length));
+
+  $("incidents").innerHTML = (report.incidents || []).length
+    ? report.incidents.map((inc) => `
+      <article class="incident sev-${esc(inc.severity || "low")}">
+        <h3>${esc(inc.title)}</h3>
+        <div class="meta">Severity: <strong>${esc(inc.severity || "")}</strong>${inc.timestamp ? " · " + esc(inc.timestamp) : ""}</div>
+        ${(inc.evidence || []).map((e) => `<blockquote>${esc(e)}</blockquote>`).join("")}
+        <p><span class="label">Root cause:</span> ${esc(inc.root_cause || "")}</p>
+        <p><span class="label">Recommendation:</span> ${esc(inc.recommendation || "")}</p>
+      </article>`).join("")
+    : `<p class="empty">No incidents detected.</p>`;
+
+  $("securityAlerts").innerHTML = (report.security_alerts || []).length
+    ? report.security_alerts.map((a) => `
+      <div class="alert-item">
+        <strong>${esc(a.ip)}</strong> — ${esc(a.pattern)} (${esc(a.request_count)} requests)<br>
+        ${esc(a.description || "")}
+      </div>`).join("")
+    : `<p class="empty">No security alerts.</p>`;
+
+  $("reportCard").classList.remove("hidden");
+  $("reportCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---------------- requests ---------------- */
+function setBusy(busy, isFile) {
+  $("analyzeFileBtn").disabled = busy;
+  $("analyzeTextBtn").disabled = busy;
+  const st = $("status");
+  if (busy) {
+    st.classList.remove("hidden");
+    st.innerHTML = `<span class="spinner"></span>Deterministic parsing, then LLM analysis via Ollama — this can take up to ~2 minutes with a large local model…`;
+  } else {
+    st.classList.add("hidden");
+    st.innerHTML = "";
+  }
+  $("errorBox").classList.add("hidden");
+}
+
+async function handleResponse(resp) {
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data);
+    throw new Error(`HTTP ${resp.status}: ${detail}\nIs Ollama running and the model pulled? Check /docs and server logs.`);
+  }
+  return data;
+}
+
+$("analyzeTextBtn").addEventListener("click", async () => {
+  const raw = $("rawLogs").value.trim();
+  if (!raw) { $("errorBox").textContent = "Paste some log text first (or use a demo button)."; $("errorBox").classList.remove("hidden"); return; }
+  setBusy(true);
+  try {
+    const resp = await fetch("/analyze/text", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw_logs: raw, source_hint: $("sourceHint").value.trim() || null }),
+    });
+    renderReport(await handleResponse(resp));
+  } catch (err) {
+    $("errorBox").textContent = String(err.message || err);
+    $("errorBox").classList.remove("hidden");
+  } finally { setBusy(false); }
+});
+
+$("analyzeFileBtn").addEventListener("click", async () => {
+  const file = $("fileInput").files[0];
+  if (!file) { $("errorBox").textContent = "Choose a .log or .txt file first."; $("errorBox").classList.remove("hidden"); return; }
+  setBusy(true, true);
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const resp = await fetch("/analyze/file", { method: "POST", body: form });
+    renderReport(await handleResponse(resp));
+  } catch (err) {
+    $("errorBox").textContent = String(err.message || err);
+    $("errorBox").classList.remove("hidden");
+  } finally { setBusy(false); }
+});
+</script>
+</body>
+</html>

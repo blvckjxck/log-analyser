@@ -16,7 +16,7 @@ import logging
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from drain3 import TemplateMiner
@@ -123,7 +123,7 @@ def _try_parse_timestamp(raw: str) -> datetime | None:
     for fmt in ('%d/%b/%Y:%H:%M:%S %z', '%d/%b/%Y:%H:%M:%S'):
         try:
             parsed = datetime.strptime(text, fmt)
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
         except ValueError:
             pass
     iso_text = text.replace('Z', '+00:00').replace(' ', 'T', 1)
@@ -131,7 +131,7 @@ def _try_parse_timestamp(raw: str) -> datetime | None:
         parsed = datetime.fromisoformat(iso_text)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _extract_timestamp(line: str) -> tuple[str | None, str | None]:
@@ -145,6 +145,10 @@ def _extract_timestamp(line: str) -> tuple[str | None, str | None]:
         return parsed.isoformat(), parsed.strftime('%Y-%m-%d %H:%M')
     # Syslog timestamps carry no year; keep the raw text ("Dec 10 12:03").
     return raw, raw[:15].strip()
+
+
+# Public alias for reuse by the deterministic fallback report builder.
+extract_timestamp = _extract_timestamp
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +209,10 @@ def _mine_templates(lines: list[str]) -> list[TemplateInfo]:
 
     try:
         config = TemplateMinerConfig()
-        config.drain_sim_th = 0.4
+        # 0.6 keeps distinct request shapes (e.g. GET 200 vs POST 401) in
+        # separate templates while still grouping lines that differ only
+        # in parameter values (ids, numbers, timestamps).
+        config.drain_sim_th = 0.6
         config.drain_max_clusters = 5000
         miner = TemplateMiner(config=config)
     except Exception:  # pragma: no cover - defensive, drain3 is a hard dep
@@ -464,9 +471,13 @@ def build_llm_context(parsed: ParsedLogContext) -> str:
         parts.append(f'=== Error spikes per minute (top) ===\n{spikes}')
 
     if parsed.memory_pattern_count:
-        evidence = '\n'.join(f'- {_shorten(line)}' for line in parsed.memory_evidence[:MAX_LLM_EVIDENCE])
+        evidence = '\n'.join(
+            f'- {_shorten(line)}'
+            for line in parsed.memory_evidence[:MAX_LLM_EVIDENCE]
+        )
         parts.append(
-            f'=== Memory / OOM patterns: {parsed.memory_pattern_count} matching lines ===\n{evidence}'
+            f'=== Memory / OOM patterns: {parsed.memory_pattern_count} '
+            f'matching lines ===\n{evidence}'
         )
 
     if parsed.templates:
@@ -475,7 +486,10 @@ def build_llm_context(parsed: ParsedLogContext) -> str:
             f'(e.g. {_shorten(item.example)})'
             for item in parsed.templates[:MAX_LLM_TEMPLATES]
         )
-        parts.append(f'=== Compressed log templates (top {MAX_LLM_TEMPLATES} by frequency) ===\n{template_lines}')
+        parts.append(
+            f'=== Compressed log templates (top {MAX_LLM_TEMPLATES} '
+            f'by frequency) ===\n{template_lines}'
+        )
 
     if parsed.context_windows:
         parts.append(

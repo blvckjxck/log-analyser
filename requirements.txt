@@ -1,0 +1,13 @@
+# Runtime dependencies (pinned)
+fastapi==0.136.3
+uvicorn[standard]==0.51.0
+pydantic==2.13.4
+pydantic-settings==2.15.0
+httpx==0.28.1
+python-multipart==0.0.32
+drain3==0.9.11
+
+# Development / test tooling (also used by CI)
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.6
